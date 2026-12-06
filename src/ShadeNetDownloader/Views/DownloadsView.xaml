@@ -309,6 +309,13 @@
                     <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
                     <Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
                 </DataTrigger>
+                <!-- a finished archive being unpacked: its bar is back, showing how far (after Completed, so it wins) -->
+                <DataTrigger Binding="{Binding IsExtracting}" Value="True">
+                    <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Bar" Property="Fill" Value="{StaticResource ProgressFillActive}" />
+                    <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}" />
+                    <Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
     </UserControl.Resources>

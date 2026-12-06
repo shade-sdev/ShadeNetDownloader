@@ -397,7 +397,13 @@ public sealed partial class DownloadsViewModel : ObservableObject
 
     readonly HashSet<Guid> _extractingByHand = new();
 
-    /// <summary>An archive was unpacked (or could not be): the user is told, and the archive goes to the Recycle Bin when Settings say so.</summary>
+    /// <summary>Opens a folder in File Explorer; tests replace it.</summary>
+    internal Action<string> OpenFolder { get; set; } = OpenPath;
+
+    /// <summary>
+    /// An archive was unpacked (or could not be): the user is told, the archive goes to the Recycle Bin and its folder opens when
+    /// Settings say so.
+    /// </summary>
     internal void OnExtracted(DownloadJob job, ShadeNet.Core.Archives.ArchiveSet set, ShadeNet.Core.Archives.ExtractResult result)
     {
         var name = set.Parts.Count > 1 ? $"{set.Stem} ({set.Parts.Count} parts)" : Path.GetFileName(set.First);
@@ -405,12 +411,29 @@ public sealed partial class DownloadsViewModel : ObservableObject
         {
             case ShadeNet.Core.Archives.ExtractStatus.Extracted:
                 var recycled = _manager.Settings.DeleteArchivesAfterExtracting && RecycleBin.Send(set.Parts);
-                _toasts.Show($"Extracted {name}" + (recycled ? " (the archive is in the Recycle Bin)" : ""), ToastKind.Success, "Open folder",
-                    () => OpenPath(result.Folder!));
+                var folder = result.Folder!;
+                if (_manager.Settings.OpenFolderAfterExtracting && Directory.Exists(folder))
+                {
+                    OpenFolder(folder);
+                    _toasts.Show($"Extracted {name}" + (recycled ? " (the archive is in the Recycle Bin)" : ""), ToastKind.Success);
+                }
+                else
+                {
+                    _toasts.Show($"Extracted {name}" + (recycled ? " (the archive is in the Recycle Bin)" : ""), ToastKind.Success, "Open folder",
+                        () => OpenFolder(folder));
+                }
+
                 break;
             case ShadeNet.Core.Archives.ExtractStatus.NeedsPassword or ShadeNet.Core.Archives.ExtractStatus.WrongPassword:
                 // (asked by hand: the password box is open already)
                 if (_extractingByHand.Contains(job.Id)) break;
+                // found locked when it finished by itself: its password is asked for at once (after any dialog that is open)
+                if (_dialogs != null)
+                {
+                    _ = ExtractAsync(job.Id, job.FileName, result);
+                    break;
+                }
+
                 _toasts.Show($"{name} is locked with a password.", ToastKind.Info, "Enter password", () => _ = ExtractAsync(job.Id, job.FileName));
                 break;
             default:
@@ -422,18 +445,21 @@ public sealed partial class DownloadsViewModel : ObservableObject
     /// <summary>"Extract": unpacks a finished archive now, asking for its password when it has one.</summary>
     public Task CheckExtractAsync(DownloadItemViewModel item) => ExtractAsync(item.Id, item.FileName);
 
-    async Task ExtractAsync(Guid id, string fileName)
+    /// <param name="found">What an earlier try found (it needs a password): it is not tried again without one.</param>
+    async Task ExtractAsync(Guid id, string fileName, ShadeNet.Core.Archives.ExtractResult? found = null)
     {
         if (!_extractingByHand.Add(id)) return;
         try
         {
-            var result = await _manager.ExtractAsync(id);
+            var result = found ?? await _manager.ExtractAsync(id);
             while (result.Status is ShadeNet.Core.Archives.ExtractStatus.NeedsPassword or ShadeNet.Core.Archives.ExtractStatus.WrongPassword)
             {
                 var password = _dialogs == null ? null : await _dialogs.AskPasswordAsync(fileName, result.Status == ShadeNet.Core.Archives.ExtractStatus.WrongPassword);
                 if (password == null)
                 {
-                    if (_dialogs == null) _toasts.Show($"{fileName} is locked with a password.", ToastKind.Info);
+                    // cancelled when it was asked unasked (or nobody to ask): it can be given later, from here or from the card's Extract
+                    if (found != null || _dialogs == null)
+                        _toasts.Show($"{fileName} is locked with a password.", ToastKind.Info, "Enter password", () => _ = ExtractAsync(id, fileName));
                     return;
                 }
 

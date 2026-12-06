@@ -996,6 +996,43 @@ public class ShellStep9Tests
     }
 
     [Fact]
+    public void The_taskbar_shows_an_archive_being_extracted_too()
+    {
+        var (manager, settings, dir) = Env();
+        using var d = dir;
+        using var m = manager;
+        var main = MakeMain(manager, settings, out _, out _);
+
+        // a finished archive of 300 bytes, a quarter unpacked: the taskbar shows that alone
+        var archive = manager.Add(new AddDownloadRequest { Url = "http://127.0.0.1:9/Pack.zip", FileName = "Pack.zip", Mode = AddMode.Hold });
+        archive.TotalSize = 300;
+        archive.State = DownloadState.Completed;
+        archive.ExtractProgress = 0.25;
+        main.Refresh();
+        Assert.Equal(System.Windows.Shell.TaskbarItemProgressState.Normal, main.TaskbarState);
+        Assert.Equal(0.25, main.TaskbarProgress, 3);
+        Assert.Equal("ShadeNet · extracting 1 archive", main.TrayTooltip);
+        Assert.Contains("1 extracting", main.StatusText);
+
+        // with a download of 100 bytes running, half done: one bar for both, by size ((75 + 50) of 400)
+        var file = manager.Add(new AddDownloadRequest { Url = "http://127.0.0.1:9/b.bin", FileName = "b.bin", Mode = AddMode.Hold });
+        file.TotalSize = 100;
+        file.Segments.Add(new Segment { Start = 0, End = 99, Downloaded = 50, State = SegmentState.Active });
+        file.State = DownloadState.Downloading;
+        main.Refresh();
+        Assert.Equal(125.0 / 400, main.TaskbarProgress, 3);
+        Assert.Contains("extracting 1 archive", main.TrayTooltip);
+
+        // all done: nothing on the taskbar
+        file.State = DownloadState.Completed;
+        archive.ExtractProgress = null;
+        main.Refresh();
+        Assert.Equal(System.Windows.Shell.TaskbarItemProgressState.None, main.TaskbarState);
+        Assert.Equal("ShadeNet Downloader", main.TrayTooltip);
+        Assert.DoesNotContain("extracting", main.StatusText);
+    }
+
+    [Fact]
     public void Queued_downloads_move_within_the_queue_and_paused_ones_can_join_it()
     {
         var (manager, settings, dir) = Env();

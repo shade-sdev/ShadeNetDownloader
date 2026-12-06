@@ -189,6 +189,9 @@ public sealed class EngineSettings
     /// <summary>After it was unpacked, the archive (all its parts) goes to the Recycle Bin (the app does that).</summary>
     public bool DeleteArchivesAfterExtracting { get; set; }
 
+    /// <summary>Once an archive is unpacked (by itself or with Extract), the folder its files are in is opened (the app does that).</summary>
+    public bool OpenFolderAfterExtracting { get; set; }
+
     /// <summary>ffmpeg for joining streams: a file, or a folder that holds it. Empty = look next to the program, then on the PATH.</summary>
     public string FfmpegPath { get; set; } = "";
 

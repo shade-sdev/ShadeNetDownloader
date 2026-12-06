@@ -42,7 +42,17 @@ sealed class FakeDialogs : IDialogService
 
     public string? Password { get; set; }
 
-    public Task<string?> AskPasswordAsync(string fileName, bool wrongBefore) => Task.FromResult(Password);
+    /// <summary>Answers given in turn before <see cref="Password"/> (a wrong one first, say).</summary>
+    public Queue<string?> Passwords { get; } = new();
+
+    /// <summary>Every time a password was asked for: the archive, and whether the last one was wrong.</summary>
+    public List<(string FileName, bool WrongBefore)> PasswordAsks { get; } = new();
+
+    public Task<string?> AskPasswordAsync(string fileName, bool wrongBefore)
+    {
+        lock (PasswordAsks) PasswordAsks.Add((fileName, wrongBefore));
+        return Task.FromResult(Passwords.Count > 0 ? Passwords.Dequeue() : Password);
+    }
 }
 
 public class ViewModelTests

@@ -262,6 +262,17 @@
                         <ui:ToggleSwitch IsChecked="{Binding DeleteArchivesAfterExtracting, Mode=TwoWay}" AutomationProperties.Name="Put the archive in the Recycle Bin after extracting it" />
                     </ui:CardControl>
 
+                    <ui:CardControl Icon="{ui:SymbolIcon FolderOpen24}" Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <TextBlock Text="Open the folder when extracting is done" FontSize="14" />
+                                <TextBlock Style="{StaticResource CardHint}" TextWrapping="Wrap"
+                                           Text="The folder the archive's files were unpacked into opens in File Explorer, also after Extract from the right-click menu." />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:ToggleSwitch IsChecked="{Binding OpenFolderAfterExtracting, Mode=TwoWay}" AutomationProperties.Name="Open the folder when extracting is done" />
+                    </ui:CardControl>
+
                     <TextBlock Text="Torrents" Style="{StaticResource SectionTitle}" Margin="2,16,0,8" />
 
                     <ui:CardControl Icon="{ui:SymbolIcon Open24}" Margin="0,0,0,8">

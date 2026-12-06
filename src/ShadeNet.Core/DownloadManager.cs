@@ -1117,7 +1117,8 @@ public sealed class DownloadManager : IDisposable
 
         return new JobSnapshot(job.Id, job.State, job.FileName, job.SaveDirectory, downloaded, job.TotalSize, 0, null, 0,
             infos, job.AcceptsRanges, job.Error, job.ErrorKind, job.Stats.Splits, job.Stats.Takeovers,
-            job.Stats.Retries, job.Stats.Fallbacks, job.Stats.PeakConnections, job.State == DownloadState.Completed ? job.Extraction : null);
+            job.Stats.Retries, job.Stats.Fallbacks, job.Stats.PeakConnections, job.State == DownloadState.Completed ? job.Extraction : null,
+            Extracting: job.State == DownloadState.Completed ? job.ExtractProgress : null);
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -1208,16 +1209,36 @@ public sealed class DownloadManager : IDisposable
         try
         {
             job.Extraction = "Extracting…";
+            job.ExtractProgress = 0;
             JobUpdated?.Invoke(Snapshot(job));
+
+            // 7-Zip's progress, passed on when the percent moves (at most ~10 times a second, like a download's)
+            var shown = 0;
+            var shownAt = Environment.TickCount64;
+            void Progress(double fraction)
+            {
+                var percent = (int)(fraction * 100);
+                var now = Environment.TickCount64;
+                if (percent <= shown || (now - shownAt < 100 && percent < 100)) return;
+                (shown, shownAt) = (percent, now);
+                job.ExtractProgress = fraction;
+                JobUpdated?.Invoke(Snapshot(job));
+            }
+
             Archives.ExtractResult result;
             try
             {
-                result = await Task.Run(() => Archives.ArchiveExtractor.Extract(set, password, CancellationToken.None, Settings.FindSevenZip())).ConfigureAwait(false);
+                result = await Task.Run(() => Archives.ArchiveExtractor.Extract(set, password, CancellationToken.None, Settings.FindSevenZip(), Progress))
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _logger.LogWarning(ex, "Extracting {File} failed", job.FileName);
                 result = new Archives.ExtractResult(Archives.ExtractStatus.Failed, Message: ex.Message);
+            }
+            finally
+            {
+                job.ExtractProgress = null;
             }
 
             job.Extraction = result.Status switch

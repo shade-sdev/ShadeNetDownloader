@@ -145,6 +145,40 @@ public class DetailsDrawerTests
     }
 
     [Fact]
+    public void While_its_archive_is_unpacked_the_overview_shows_how_far_and_the_time_left()
+    {
+        using var e = new Env();
+        var item = e.Card("Photos.zip", total: 50_000_000);
+        var details = new DownloadDetailsViewModel(item, e.Manager, e.Toasts);
+        var now = 100_000L;
+        details.Clock = () => now;
+        var finished = Snap(item.Job, DownloadState.Completed, 50_000_000, 50_000_000, 0);
+
+        item.Update(finished with { Note = "Extracting…", Extracting = 0 });
+        Assert.Equal("Extracting", details.Headline);
+        Assert.Contains("unpacking", details.SubHeadline);
+        Assert.Equal("unpacked", details.PercentLabel);
+        Assert.Equal(0, item.Fraction);   // the drawer's bar and percent are the card's
+        Assert.Equal("-", details.EtaText);   // no pace yet
+        Assert.Contains("unpacking with 7-Zip", details.ProgressText);
+        Assert.Contains("being unpacked", details.ConnectionsSummary);
+
+        now += 2_000;
+        item.Update(finished with { Note = "Extracting…", Extracting = 0.25 });
+        Assert.Equal(0.25, item.Fraction);
+        Assert.Equal("6 s", details.EtaText);   // a quarter in 2 s: three quarters in 6 s
+
+        // done: finished again, saying where its files are
+        item.Update(finished with { Note = "Extracted to Photos" });
+        Assert.Equal("Finished", details.Headline);
+        Assert.Contains("Extracted to Photos", details.SubHeadline);
+        Assert.Equal("done", details.PercentLabel);
+        Assert.Equal(1, item.Fraction);
+        Assert.Equal("-", details.EtaText);
+        Assert.Equal("Nothing running: the download is finished.", details.ConnectionsSummary);
+    }
+
+    [Fact]
     public void Connections_appear_in_order_update_in_place_and_leave_when_they_stop()
     {
         using var e = new Env();

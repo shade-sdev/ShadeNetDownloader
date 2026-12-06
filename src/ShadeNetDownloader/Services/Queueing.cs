@@ -128,14 +128,16 @@ public sealed partial class FinishWatcher : ObservableObject
 
     public bool IsArmed => Action != FinishAction.None;
 
-    static bool IsBusy(DownloadState s) => s is DownloadState.Queued or DownloadState.Probing or DownloadState.Downloading or DownloadState.Stopping;
+    /// <summary>Running, waiting to run, or (finished) having its archive unpacked: shutting down now would cut it off.</summary>
+    static bool IsBusy(DownloadJob j) =>
+        j.State is DownloadState.Queued or DownloadState.Probing or DownloadState.Downloading or DownloadState.Stopping || j.ExtractProgress != null;
 
     void OnActivity(bool completed)
     {
         if (Action == FinishAction.None) return;
         if (completed) _finishedSinceArmed = true;
 
-        if (_manager.Jobs.Any(j => IsBusy(j.State)))
+        if (_manager.Jobs.Any(IsBusy))
         {
             CancelCountdown();   // something is running again
             return;
@@ -177,7 +179,7 @@ public sealed partial class FinishWatcher : ObservableObject
             }
 
             // last look before acting: nothing may have started in the meantime
-            if (_manager.Jobs.Any(j => IsBusy(j.State)) || Action != action) return;
+            if (_manager.Jobs.Any(IsBusy) || Action != action) return;
 
             Action = FinishAction.None;
             _power.Perform(action);

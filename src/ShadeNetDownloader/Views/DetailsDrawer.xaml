@@ -264,7 +264,7 @@
                         <StackPanel Grid.Column="2" Margin="20,0,0,0" HorizontalAlignment="Right">
                             <TextBlock Text="{Binding Item.Fraction, StringFormat={}{0:P0}}" FontSize="18" FontWeight="SemiBold"
                                        HorizontalAlignment="Right" />
-                            <TextBlock Text="done" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
+                            <TextBlock Text="{Binding PercentLabel}" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
                         </StackPanel>
                     </Grid>
 
