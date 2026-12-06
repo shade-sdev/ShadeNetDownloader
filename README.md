@@ -152,9 +152,13 @@ Turn on **Extract archives when they finish** (Settings → Downloads → *Archi
 **Extract**. ShadeNet unpacks zip, 7z, rar, tar (and .tar.gz/.bz2/.xz) and gz files, also archives in several parts (`name.part1.rar`,
 `name.rar` + `.r00`, `name.7z.001` …): it waits until the last part has arrived. The files go to a new folder next to the archive
 (named after it, or the archive's own folder when everything in it is in one); nothing is overwritten. An archive locked with a
-password asks for it (also a RAR in several parts). Every file is checked against the archive's own checksum, so a damaged archive is
-reported, not unpacked wrong. Optionally the archive then goes to the Recycle Bin. The unpacking is done by
-[7-Zip](https://www.7-zip.org), which comes with ShadeNet (see [The helper programs](#the-helper-programs)).
+password (also a RAR in several parts) asks for it as soon as it is found locked; a wrong one says so and asks again, and if you
+cancel, the reminder (or **Extract** on its card) asks again later. Every file is checked against the archive's own checksum, so a
+damaged archive is reported, not unpacked wrong. While it is unpacked, its card and its details say **Extracting** with how far it is
+(and the time left), the taskbar button's progress includes it, and the status bar counts it; then the card says where its files
+are. Optionally the archive then goes to the Recycle Bin, and the folder with its files opens in File Explorer (*Open the folder when
+extracting is done*). A "when all downloads are finished" action (sleep, shut down …) waits for an archive being unpacked. The
+unpacking is done by [7-Zip](https://www.7-zip.org), which comes with ShadeNet (see [The helper programs](#the-helper-programs)).
 
 ### Managing downloads
 
@@ -425,7 +429,8 @@ Open **Settings** (bottom left, or **Ctrl+,**).
 * **Connections per download:** the starting point for new downloads (1 to 32). A site's own limit, or the Add dialog, can lower it.
 * **Resume unfinished downloads when ShadeNet starts:** off means they wait, paused, until you resume them.
 * **Stop live recordings after (minutes).**
-* **Archives:** *Extract archives when they finish*, and *…then put the archive in the Recycle Bin* (see [Archives](#archives)).
+* **Archives:** *Extract archives when they finish*, *…then put the archive in the Recycle Bin*, and *Open the folder when extracting
+  is done* (see [Archives](#archives)).
 * **Torrents:** *Open magnet links and .torrent files with ShadeNet* (see [above](#opening-magnet-links-and-torrent-files-from-windows)),
   how long a finished torrent is shared (until it has sent *N* × its size, or for so many minutes; 0 turns
   sharing off), an upload speed limit for all torrents, the port other peers connect to (0 = a free one each start, over IPv4

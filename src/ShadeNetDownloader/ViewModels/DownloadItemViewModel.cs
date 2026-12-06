@@ -34,8 +34,16 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     /// <summary>A torrent whose files are known: they can be checked against it again.</summary>
     public bool CanRecheck => IsTorrent && Job.Torrent?.Files != null;
 
-    /// <summary>A finished archive (or a part of one): it can be extracted.</summary>
-    public bool CanExtract => State == DownloadState.Completed && ShadeNet.Core.DownloadManager.IsArchive(Job);
+    /// <summary>A finished archive (or a part of one), not being unpacked right now: it can be extracted.</summary>
+    public bool CanExtract => State == DownloadState.Completed && !IsExtracting && ShadeNet.Core.DownloadManager.IsArchive(Job);
+
+    /// <summary>The finished archive is being unpacked: the card shows how far, like a download.</summary>
+    [ObservableProperty] bool _isExtracting;
+
+    partial void OnIsExtractingChanged(bool value) => OnPropertyChanged(nameof(CanExtract));
+
+    /// <summary>A finished archive's unpacking, in words ("Extracted to Photos", "Needs a password to extract"); null when none.</summary>
+    [ObservableProperty] string? _extractionNote;
 
     public DownloadJob Job { get; }
     public Guid Id => Job.Id;
@@ -169,8 +177,10 @@ public sealed partial class DownloadItemViewModel : ObservableObject
         IsCompleted = s.State == DownloadState.Completed;
 
         var total = s.Total;
+        IsExtracting = s.State == DownloadState.Completed && s.Extracting != null;
+        ExtractionNote = s.State == DownloadState.Completed && s.Torrent == null && !IsExtracting ? s.Note : null;
         IsIndeterminate = s.State == DownloadState.Downloading && total == null;
-        Fraction = s.State == DownloadState.Completed ? 1 : s.Fraction;
+        Fraction = s.State == DownloadState.Completed ? s.Extracting ?? 1 : s.Fraction;
 
         var done = ByteFormat.Size(s.Downloaded);
         var of = total is { } t ? $"{done} of {(IsStream && s.State != DownloadState.Completed ? "about " : "")}{ByteFormat.Size(t)}" : done;
@@ -214,6 +224,10 @@ public sealed partial class DownloadItemViewModel : ObservableObject
                 StatusText = "Paused";
                 DetailText = s.Downloaded > 0 ? $"{of}  ·  paused" : "Not started yet";
                 break;
+            case DownloadState.Completed when s.Extracting != null:
+                StatusText = "Extracting";
+                DetailText = $"{(total is { } size ? ByteFormat.Size(size) : done)}  ·  unpacking into a folder next to it";
+                break;
             case DownloadState.Completed:
                 StatusText = "Completed";
                 DetailText = $"{(total is { } ct ? ByteFormat.Size(ct) : done)}  ·  {Host}"
@@ -236,9 +250,11 @@ public sealed partial class DownloadItemViewModel : ObservableObject
         if (s.Torrent is { } torrent) DescribeTorrent(s, torrent, of);
 
         HintText = s.State == DownloadState.Failed ? HintFor(s.ErrorKind) : "";
-        PercentText = s.State is DownloadState.Downloading or DownloadState.Paused or DownloadState.Stopping && total > 0
-            ? $"{s.Fraction:P0}"
-            : "";
+        PercentText = IsExtracting
+            ? $"{s.Extracting:P0}"
+            : s.State is DownloadState.Downloading or DownloadState.Paused or DownloadState.Stopping && total > 0
+                ? $"{s.Fraction:P0}"
+                : "";
 
         (PrimaryIcon, PrimaryTooltip, HasPrimaryAction) = s.State switch
         {

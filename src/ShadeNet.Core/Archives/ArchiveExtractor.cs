@@ -140,7 +140,9 @@ public static partial class ArchiveExtractor
     /// half-made behind.
     /// </summary>
     /// <param name="sevenZip">7z.exe; null finds it (see <see cref="SevenZip.Locate"/>).</param>
-    public static ExtractResult Extract(ArchiveSet set, string? password = null, CancellationToken ct = default, string? sevenZip = null)
+    /// <param name="progress">How far the unpacking is, 0 to 1, as 7-Zip reports it (called from another thread, each step once).</param>
+    public static ExtractResult Extract(ArchiveSet set, string? password = null, CancellationToken ct = default, string? sevenZip = null,
+        Action<double>? progress = null)
     {
         if (set.Parts.Count == 0 || !File.Exists(set.First)) return new ExtractResult(ExtractStatus.Incomplete, Message: "The archive's first part is not there.");
         if (HasGap(set)) return new ExtractResult(ExtractStatus.Incomplete, Message: "A part of the archive is missing.");
@@ -155,12 +157,25 @@ public static partial class ArchiveExtractor
             Directory.CreateDirectory(work);
             File.SetAttributes(work, File.GetAttributes(work) | FileAttributes.Hidden);
             var archive = set.First;
+            var reported = -1.0;
+
+            // 7-Zip's percent of one step, as a share of the whole (a compressed tar is two steps: half each)
+            Action<int>? Step(double from, double to) => progress == null
+                ? null
+                : percent =>
+                {
+                    var at = from + (to - from) * Math.Clamp(percent, 0, 100) / 100.0;
+                    if (at <= reported) return;
+                    reported = at;
+                    progress(at);
+                };
 
             // a tar inside gzip, bzip2 or xz: the tar first, then what is in it
-            if (IsCompressedTar(archive))
+            var tar = IsCompressedTar(archive);
+            if (tar)
             {
                 var inner = Path.Combine(work, "tar");
-                var first = Run(exe, new[] { "x", "-y", "-sccUTF-8", "-bso0", "-bsp0", NoPassword(), "-o" + inner, "--", archive }, ct);
+                var first = Run(exe, new[] { "x", "-y", "-sccUTF-8", "-bso0", "-bsp1", NoPassword(), "-o" + inner, "--", archive }, ct, Step(0, 0.5));
                 if (first.Code != 0) return Problem(first, password);
                 archive = Directory.GetFiles(inner).SingleOrDefault()
                           ?? throw new IOException("The compressed file held more than a tar.");
@@ -176,8 +191,10 @@ public static partial class ArchiveExtractor
             if (unsafePath != null) return new ExtractResult(ExtractStatus.Failed, Message: $"The archive names a file outside its folder (\"{unsafePath.Path}\").");
 
             var output = Path.Combine(work, "out");
-            var extract = Run(exe, new[] { "x", "-y", "-aos", "-sccUTF-8", "-bso0", "-bsp0", PasswordArgument(password), "-o" + output, "--", archive }, ct);
+            var extract = Run(exe, new[] { "x", "-y", "-aos", "-sccUTF-8", "-bso0", "-bsp1", PasswordArgument(password), "-o" + output, "--", archive }, ct,
+                Step(tar ? 0.5 : 0, 1));
             if (extract.Code != 0) return Problem(extract, password);
+            Step(0, 1)?.Invoke(100);   // (a small archive is out before 7-Zip says any percent)
 
             // nothing that leads elsewhere (a link 7-Zip made from the archive) is kept
             if (Directory.Exists(output)
@@ -300,8 +317,11 @@ public static partial class ArchiveExtractor
         }
     }
 
-    /// <summary>Runs 7-Zip (it answers in UTF-8: names in any language come through); stopped when <paramref name="ct"/> is.</summary>
-    static (int Code, string Out, string Err) Run(string exe, IEnumerable<string> arguments, CancellationToken ct)
+    /// <summary>
+    /// Runs 7-Zip (it answers in UTF-8: names in any language come through); stopped when <paramref name="ct"/> is. With
+    /// <paramref name="percent"/>, its progress (<c>-bsp1</c>) is read as it comes: " 42% 3 - name" records, each ended by a carriage return.
+    /// </summary>
+    static (int Code, string Out, string Err) Run(string exe, IEnumerable<string> arguments, CancellationToken ct, Action<int>? percent = null)
     {
         var info = new ProcessStartInfo(exe)
         {
@@ -316,7 +336,7 @@ public static partial class ArchiveExtractor
         foreach (var a in arguments) info.ArgumentList.Add(a);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("7-Zip did not start.");
         process.StandardInput.Close();   // (it never waits for an answer)
-        var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var output = percent == null ? process.StandardOutput.ReadToEndAsync(CancellationToken.None) : ReadProgressAsync(process.StandardOutput, percent);
         var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using (ct.Register(() =>
                {
@@ -335,6 +355,42 @@ public static partial class ArchiveExtractor
 
         ct.ThrowIfCancellationRequested();
         return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
+    }
+
+    [GeneratedRegex(@"^\s*(?<p>\d{1,3})%")]
+    private static partial Regex Percent();
+
+    /// <summary>All of 7-Zip's output, telling <paramref name="percent"/> each "NN%" record on the way.</summary>
+    static async Task<string> ReadProgressAsync(StreamReader reader, Action<int> percent)
+    {
+        var all = new StringBuilder();
+        var record = new StringBuilder();
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), CancellationToken.None).ConfigureAwait(false)) > 0)
+        {
+            all.Append(buffer, 0, read);
+            for (var i = 0; i < read; i++)
+            {
+                if (buffer[i] is '\r' or '\n' or '\b')
+                {
+                    Report(record, percent);
+                    record.Clear();
+                }
+                else
+                {
+                    record.Append(buffer[i]);
+                }
+            }
+        }
+
+        Report(record, percent);
+        return all.ToString();
+
+        static void Report(StringBuilder record, Action<int> percent)
+        {
+            if (record.Length > 0 && Percent().Match(record.ToString()) is { Success: true } m) percent(int.Parse(m.Groups["p"].Value));
+        }
     }
 
     /// <summary>

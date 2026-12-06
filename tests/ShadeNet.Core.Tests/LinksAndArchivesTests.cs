@@ -409,4 +409,107 @@ public class LinksAndArchivesTests
             Directory.Delete(dir, true);
         }
     }
+
+    /// <summary>
+    /// A 7z archive that takes 7-Zip a second or two to unpack (8 MB of text packed with PPMd, which unpacks slowly), so that its
+    /// progress has steps between the start and the end.
+    /// </summary>
+    static string SlowArchive(string dir)
+    {
+        var source = Path.Combine(dir, "slow-source");
+        Directory.CreateDirectory(source);
+        var random = new Random(7);
+        var words = new[] { "alpha", "beta", "gamma", "delta", "omega", "shade", "net", "file", "data", "zip" };
+        var text = new System.Text.StringBuilder();
+        while (text.Length < 8_000_000) text.Append(words[random.Next(words.Length)]).Append(' ').Append(random.Next(100_000)).Append('\n');
+        File.WriteAllText(Path.Combine(source, "words.txt"), text.ToString());
+
+        var archive = Path.Combine(dir, "Slow.7z");
+        var info = new ProcessStartInfo(SevenZipExe!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "a", "-t7z", "-m0=PPMd", "-mx9", "-bso0", "-bsp0", archive, Path.Combine(source, "words.txt") }) info.ArgumentList.Add(a);
+        using var p = Process.Start(info)!;
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit(120_000);
+        Assert.True(p.ExitCode == 0, $"7z exited with {p.ExitCode}: {p.StandardError.ReadToEnd()}");
+        Directory.Delete(source, true);
+        return archive;
+    }
+
+    [Fact]
+    public void Unpacking_says_how_far_it_is_from_the_start_to_the_end()
+    {
+        if (SevenZipExe == null) return;
+        var dir = NewDir();
+        try
+        {
+            var steps = new List<double>();
+            var slow = ArchiveExtractor.Extract(ArchiveExtractor.SetOf(SlowArchive(dir))!, null, default, SevenZipExe, f => { lock (steps) steps.Add(f); });
+            Assert.Equal(ExtractStatus.Extracted, slow.Status);
+            lock (steps)
+            {
+                Assert.Equal(1, steps[^1]);
+                Assert.Contains(steps, f => f is > 0 and < 1);   // 7-Zip's own percent, on the way
+                Assert.Equal(steps.OrderBy(f => f), steps);      // never backwards
+                Assert.Equal(steps.Distinct().Count(), steps.Count);
+            }
+
+            // a compressed tar is two steps (the tar, then what is in it): still one way from 0 to 1
+            var tgz = Path.Combine(dir, "small.tar.gz");
+            var tarSource = Path.Combine(dir, "tar-source");
+            Directory.CreateDirectory(tarSource);
+            File.WriteAllText(Path.Combine(tarSource, "README"), "hello");
+            using (var stream = File.Create(tgz))
+            using (var gzip = new GZipStream(stream, CompressionLevel.Fastest))
+                TarFile.CreateFromDirectory(tarSource, gzip, includeBaseDirectory: false);
+            var tarSteps = new List<double>();
+            Assert.Equal(ExtractStatus.Extracted, ArchiveExtractor.Extract(ArchiveExtractor.SetOf(tgz)!, null, default, SevenZipExe, tarSteps.Add).Status);
+            Assert.Equal(1, tarSteps[^1]);
+            Assert.Equal(tarSteps.OrderBy(f => f), tarSteps);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task While_a_downloaded_archive_is_unpacked_its_snapshots_say_how_far()
+    {
+        if (SevenZipExe == null) return;
+        await using var h = await Harness.CreateAsync();
+        var dir = NewDir();
+        try
+        {
+            var m = h.NewManager(tweak: s =>
+            {
+                s.ExtractArchives = true;
+                s.SevenZipPath = SevenZipExe!;
+            });
+            var seen = new List<double?>();
+            m.JobUpdated += s => { if (s.State == DownloadState.Completed) lock (seen) seen.Add(s.Extracting); };
+            var done = new TaskCompletionSource<ExtractResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            m.ArchiveExtracted += (_, _, r) => done.TrySetResult(r);
+
+            var job = m.Add(new AddDownloadRequest { Url = h.Server.AddFile(File.ReadAllBytes(SlowArchive(dir)), "Slow.7z") });
+            await Finished(job, 30);
+            var result = await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+            Assert.Equal(ExtractStatus.Extracted, result.Status);
+            Assert.Null(job.ExtractProgress);                              // over: the card is a finished download again
+            Assert.Null(m.Snapshot(job).Extracting);
+            Assert.StartsWith("Extracted to", m.Snapshot(job).Note);
+            lock (seen)
+            {
+                var during = seen.Where(f => f != null).Select(f => f!.Value).ToList();
+                Assert.Equal(0, during[0]);                                // "Extracting", as soon as it starts
+                Assert.Contains(during, f => f is > 0 and < 1);
+                Assert.Equal(during.OrderBy(f => f), during);
+                Assert.Null(seen[^1]);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

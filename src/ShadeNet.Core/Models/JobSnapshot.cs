@@ -26,7 +26,8 @@ public sealed record JobSnapshot(
     bool Live = false,
     double Seconds = 0,
     TorrentStatus? Torrent = null,
-    string? Waiting = null)
+    string? Waiting = null,
+    double? Extracting = null)
 {
     public double Fraction => Total is > 0 ? Math.Clamp((double)Downloaded / Total.Value, 0, 1) : 0;
 }

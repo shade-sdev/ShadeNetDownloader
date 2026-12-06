@@ -66,6 +66,9 @@ public sealed class DownloadJob
     /// <summary>A finished archive's unpacking, in words ("Extracting…", "Extracted to Photos"); not persisted.</summary>
     public string? Extraction { get; set; }
 
+    /// <summary>While the finished archive is being unpacked: how far, 0 to 1; null otherwise. Not persisted.</summary>
+    public double? ExtractProgress { get; set; }
+
     /// <summary>Guards <see cref="Segments"/> and every <see cref="Segment"/> field while a runner is active.</summary>
     internal object Sync { get; } = new();
 

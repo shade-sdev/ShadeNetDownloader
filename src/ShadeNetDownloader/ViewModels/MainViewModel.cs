@@ -233,7 +233,9 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var c in Categories) c.Count = Count(j => j.Category == c.Category);
 
         var active = Primary[1].Count;
-        StatusText = $"{active} active  ·  {Primary[2].Count} queued  ·  {Primary[4].Count} completed";
+        var extracting = jobs.Where(j => j.State == DownloadState.Completed && j.ExtractProgress != null).ToList();
+        StatusText = $"{active} active  ·  {Primary[2].Count} queued  ·  {Primary[4].Count} completed"
+                     + (extracting.Count > 0 ? $"  ·  {extracting.Count} extracting" : "");
 
         var speed = _speeds.Values.Sum();
         SpeedText = ByteFormat.Speed(speed);
@@ -245,26 +247,31 @@ public sealed partial class MainViewModel : ObservableObject
         QueueText = _manager.QueueRunning ? "" : "Queue stopped";
         if (!_manager.QueueRunning && Primary[2].Count > 0) StatusText += "  ·  queue stopped";
 
+        var unpacking = extracting.Count == 1 ? "extracting 1 archive" : $"extracting {extracting.Count} archives";
         TrayTooltip = active > 0
-            ? $"ShadeNet · {active} downloading · {SpeedText}"
+            ? $"ShadeNet · {active} downloading · {SpeedText}" + (extracting.Count > 0 ? $" · {unpacking}" : "")
+            : extracting.Count > 0 ? $"ShadeNet · {unpacking}"
             : Primary[2].Count > 0 ? $"ShadeNet · {Primary[2].Count} queued" : "ShadeNet Downloader";
 
-        // overall progress on the taskbar button: the downloads running now, by bytes
+        // overall progress on the taskbar button: the downloads running now by bytes, and the archives being unpacked by their size
+        // (an archive of 1 GB half unpacked counts as 512 MB of 1 GB done)
         var running = jobs.Where(j => j.State is DownloadState.Downloading or DownloadState.Probing).ToList();
         var totals = running.Where(j => j.TotalSize is > 0).ToList();
-        if (running.Count == 0)
+        if (running.Count == 0 && extracting.Count == 0)
         {
             TaskbarState = System.Windows.Shell.TaskbarItemProgressState.None;
             TaskbarProgress = 0;
         }
-        else if (totals.Count == 0)
+        else if (totals.Count == 0 && extracting.Count == 0)
         {
             TaskbarState = System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
         }
         else
         {
-            var all = totals.Sum(j => (double)j.TotalSize!.Value);
-            var done = totals.Sum(j => (double)Math.Min(j.DownloadedBytes, j.TotalSize!.Value));
+            static double SizeOf(DownloadJob j) => j.TotalSize is > 0 and var size ? size :Math.Max(1, j.DownloadedBytes);
+            var all = totals.Sum(j => (double)j.TotalSize!.Value) + extracting.Sum(SizeOf);
+            var done = totals.Sum(j => (double)Math.Min(j.DownloadedBytes, j.TotalSize!.Value))
+                       + extracting.Sum(j => SizeOf(j) * Math.Clamp(j.ExtractProgress ?? 0, 0, 1));
             TaskbarState = System.Windows.Shell.TaskbarItemProgressState.Normal;
             TaskbarProgress = all > 0 ? Math.Clamp(done / all, 0, 1) : 0;
         }

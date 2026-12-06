@@ -586,6 +586,9 @@ public sealed partial class DownloadDetailsViewModel : ObservableObject, IDispos
     [ObservableProperty] string _subHeadline = "";
     [ObservableProperty] string _etaText = "-";
     [ObservableProperty] string _progressText = "";
+
+    /// <summary>What the percent next to the time left counts: "done" (downloaded), or "unpacked" while an archive is extracted.</summary>
+    [ObservableProperty] string _percentLabel = "done";
     [ObservableProperty] string _averageText = "-";
     [ObservableProperty] string _peakText = "-";
     [ObservableProperty] string _blocksText = "";
@@ -663,6 +666,12 @@ public sealed partial class DownloadDetailsViewModel : ObservableObject, IDispos
 
     // ---- refresh ----
 
+    /// <summary>Where the archive's unpacking was first seen (time, fraction): its pace gives the time left.</summary>
+    (long At, double Fraction)? _extractFrom;
+
+    /// <summary>Time source for the unpacking's time left; tests replace it.</summary>
+    internal Func<long> Clock { get; set; } = () => Environment.TickCount64;
+
     void Refresh()
     {
         var item = Item;
@@ -677,22 +686,30 @@ public sealed partial class DownloadDetailsViewModel : ObservableObject, IDispos
             DownloadState.Probing => "Connecting",
             DownloadState.Queued => "Waiting",
             DownloadState.Paused or DownloadState.Stopping => "Paused",
+            DownloadState.Completed when item.IsExtracting => "Extracting",
             DownloadState.Completed => "Finished",
             DownloadState.Failed => "Stopped",
             _ => "",
         };
+        var finished = item.Job.CompletedAt is { } at ? $"finished {at.LocalDateTime:g}" : "";
         SubHeadline = item.State switch
         {
             DownloadState.Downloading => "current speed",
-            DownloadState.Completed => item.Job.CompletedAt is { } done ? $"finished {done.LocalDateTime:g}" : "",
+            DownloadState.Completed when item.IsExtracting => "unpacking the archive into a folder next to it",
+            DownloadState.Completed when item.ExtractionNote is { } note => finished.Length > 0 ? $"{finished}  ·  {note}" : note,
+            DownloadState.Completed => finished,
             DownloadState.Failed => item.DetailText,
             _ => "",
         };
 
-        EtaText = downloading && item.Eta != null ? ByteFormat.Eta(item.Eta) : "-";
-        ProgressText = item.TotalBytes is { } total
-            ? $"{ByteFormat.Size(item.DownloadedBytes)} of {ByteFormat.Size(total)}"
-            : ByteFormat.Size(item.DownloadedBytes);
+        PercentLabel = item.IsExtracting ? "unpacked" : "done";
+        EtaText = item.IsExtracting ? ExtractEta(item.Fraction) : downloading && item.Eta != null ? ByteFormat.Eta(item.Eta) : "-";
+        if (!item.IsExtracting) _extractFrom = null;
+        ProgressText = item.IsExtracting
+            ? $"{(item.TotalBytes is { } archive ? ByteFormat.Size(archive) : ByteFormat.Size(item.DownloadedBytes))} downloaded  ·  unpacking with 7-Zip"
+            : item.TotalBytes is { } total
+                ? $"{ByteFormat.Size(item.DownloadedBytes)} of {ByteFormat.Size(total)}"
+                : ByteFormat.Size(item.DownloadedBytes);
         AverageText = running.Length > 0 ? ByteFormat.Speed(running.Average()) : "-";
         PeakText = item.PeakSpeed > 0 ? ByteFormat.Speed(item.PeakSpeed) : "-";
         HasSamples = samples.Length > 1;
@@ -728,6 +745,25 @@ public sealed partial class DownloadDetailsViewModel : ObservableObject, IDispos
         }
 
         OnPropertyChanged(nameof(ConnectionLimitHint));
+    }
+
+    /// <summary>
+    /// The unpacking's time left, from its pace since the drawer first saw it ("-" until there is a pace: at least a second, and some of
+    /// it done, so a guess from one step is not shown).
+    /// </summary>
+    string ExtractEta(double fraction)
+    {
+        var now = Clock();
+        if (_extractFrom is not { } from || fraction < from.Fraction)
+        {
+            _extractFrom = (now, fraction);
+            return "-";
+        }
+
+        var elapsed = TimeSpan.FromMilliseconds(now - from.At);
+        var progressed = fraction - from.Fraction;
+        if (elapsed < TimeSpan.FromSeconds(1) || progressed < 0.02 || fraction >= 1) return "-";
+        return ByteFormat.Eta(TimeSpan.FromSeconds(elapsed.TotalSeconds * (1 - fraction) / progressed));
     }
 
     void UpdateConnections(SegmentSummary summary)
@@ -772,6 +808,7 @@ public sealed partial class DownloadDetailsViewModel : ObservableObject, IDispos
             DownloadState.Downloading when Connections.Count > 0 =>
                 $"{Connections.Count} connection{(Connections.Count == 1 ? "" : "s")} working · {summary.Pending} part{(summary.Pending == 1 ? "" : "s")} waiting · {summary.Done} finished",
             DownloadState.Downloading => "Connecting…",
+            DownloadState.Completed when Item.IsExtracting => "The download is finished: no connections. Its archive is being unpacked.",
             DownloadState.Completed => "Nothing running: the download is finished.",
             DownloadState.Paused or DownloadState.Stopping => "Paused. Connections are opened again when you resume.",
             DownloadState.Failed => "Stopped by an error.",

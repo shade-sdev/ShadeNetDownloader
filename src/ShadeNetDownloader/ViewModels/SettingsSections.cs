@@ -610,6 +610,19 @@ public sealed partial class DownloadSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Once unpacked, the folder its files are in opens.</summary>
+    public bool OpenFolderAfterExtracting
+    {
+        get => Engine.OpenFolderAfterExtracting;
+        set
+        {
+            if (Engine.OpenFolderAfterExtracting == value) return;
+            Engine.OpenFolderAfterExtracting = value;
+            OnPropertyChanged();
+            EnginePropertiesChanged();
+        }
+    }
+
     public bool TorrentUseDht
     {
         get => Engine.TorrentUseDht;
