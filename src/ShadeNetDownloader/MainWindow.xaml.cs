@@ -102,6 +102,13 @@ public partial class MainWindow : FluentWindow
         var content = Sidebar.TranslatePoint(new Point(Sidebar.ActualWidth, 0), Root).X;
         var width = Math.Max(0, content - slot);
         if (Math.Abs(BrandColumn.Width.Value - width) > 0.5) BrandColumn.Width = new GridLength(width);
+
+        // the logo is centred over the sidebar's toggle (and so over its icons), names shown or not; the title bar's slot starts
+        // a little right of that, so the margin is usually negative
+        if (!SidebarToggle.IsLoaded) return;
+        var toggleCentre = SidebarToggle.TranslatePoint(new Point(SidebarToggle.ActualWidth / 2, 0), Root).X;
+        var left = Math.Max(-slot, toggleCentre - slot - BrandLogo.Width / 2);
+        if (Math.Abs(BrandLogo.Margin.Left - left) > 0.5) BrandLogo.Margin = new Thickness(left, 0, 0, 0);
     }
 
     readonly Dictionary<object, FrameworkElement> _pages = new();
@@ -135,11 +142,11 @@ public partial class MainWindow : FluentWindow
         view.Arrange(new Rect(size));
     }
 
-    /// <summary>The sidebar glides to its new width; the brand fades back in beside it when the names return.</summary>
+    /// <summary>The sidebar glides to its new width; the wordmark fades back in beside the logo when the names return.</summary>
     void AnimateSidebar()
     {
         Animate.To(Sidebar, WidthProperty, _vm.SidebarWidth.Value, Animate.Base);
-        if (_vm.IsSidebarExpanded) Animate.FadeSlideIn(Brand, offsetY: 0, offsetX: -10);
+        if (_vm.IsSidebarExpanded) Animate.FadeSlideIn(Wordmark, offsetY: 0, offsetX: -10);
     }
 
     bool _crossfading;

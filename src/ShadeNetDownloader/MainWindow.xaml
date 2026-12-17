@@ -68,15 +68,16 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- the title bar treats its slots as part of the window, so the brand area moves the window itself -->
-                    <StackPanel x:Name="Brand" Orientation="Horizontal" Background="Transparent" MouseLeftButtonDown="OnBrandMouseDown"
-                                Visibility="{Binding IsSidebarExpanded, Converter={StaticResource B2V}}">
-                        <!-- the app icon chosen in Settings > Appearance (AppIconService.Logo) -->
+                    <StackPanel x:Name="Brand" Orientation="Horizontal" Background="Transparent" MouseLeftButtonDown="OnBrandMouseDown">
+                        <!-- the app icon chosen in Settings > Appearance (AppIconService.Logo); it stays when the sidebar shows icons
+                             only, centred over the sidebar's icons in both (its left margin is set in code, see AlignTitleBar) -->
                         <Image x:Name="BrandLogo" Source="{Binding Logo}" Width="26" Height="26" Margin="14,0,0,0"
                                VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
                         <!-- the wordmark: Lexend Bold, coloured as chosen in Settings > Appearance (plain, accent or gradient) -->
-                        <TextBlock Text="ShadeNet" Margin="10,0,0,1" FontSize="16" FontWeight="Bold"
+                        <TextBlock x:Name="Wordmark" Text="ShadeNet" Margin="10,0,0,1" FontSize="16" FontWeight="Bold"
                                    FontFamily="{StaticResource BrandFont}" Foreground="{DynamicResource WordmarkBrush}"
-                                   VerticalAlignment="Center" TextOptions.TextFormattingMode="Ideal" />
+                                   VerticalAlignment="Center" TextOptions.TextFormattingMode="Ideal"
+                                   Visibility="{Binding IsSidebarExpanded, Converter={StaticResource B2V}}" />
                     </StackPanel>
 
                     <ui:TextBox x:Name="SearchBox" Grid.Column="1" Width="380" Height="34" VerticalAlignment="Center"
@@ -128,7 +129,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- icons with names, or icons only (its centre lines up with the items' icons in both) -->
-                <ui:Button Grid.Row="0" Appearance="Transparent" Width="40" Height="34" Padding="0" Margin="14,0,0,4"
+                <ui:Button x:Name="SidebarToggle" Grid.Row="0" Appearance="Transparent" Width="40" Height="34" Padding="0" Margin="14,0,0,4"
                            HorizontalAlignment="Left" Icon="{ui:SymbolIcon Navigation24}"
                            Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleTip}"
                            AutomationProperties.Name="{Binding SidebarToggleTip}" />
